@@ -2,8 +2,11 @@ import os
 import asyncio
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
-from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.documents import Document
 from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import chain
+from langchain_core.vectorstores import InMemoryVectorStore
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_community.embeddings import DashScopeEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -55,17 +58,49 @@ def work_with_docs():
         dashscope_api_key=dashscope_api_key,
         max_retries=2
     )
+    
     vector_page_1 = embeddings.embed_query(all_splits[1].page_content)
     vector_page_2 = embeddings.embed_query(all_splits[2].page_content)
     print(f"Vector length: {len(vector_page_1)}\n")
-    print(vector_page_1[:10])
     assert len(vector_page_1) == len(vector_page_2)
 
     doc_texts = [doc.page_content for doc in all_splits]
     print(f"Doc text length: {len(doc_texts)}\n")
-    print(doc_texts[1])
     vector_doc = embeddings.embed_documents(doc_texts)
     print(f"Vector length of Doc: {len(vector_doc)}\n")
+
+    vector_store = InMemoryVectorStore(embeddings)
+    ids = vector_store.add_documents(documents=all_splits)
+    question01 = "What are the advantages of Vite?"
+    results = vector_store.similarity_search(question01)
+    print(f"=> Q: {question01}:\n{len(results)}\n")
+    print(f"{results[0]}\n")
+    # print(f"{results[1]}\n")
+
+    question02 = "How can MCP(Model Context Protocol) help us in AI days?"
+    results = vector_store.similarity_search_with_score(question02)
+    doc, score = results[0]
+    print(f"=> Q: {question02}")
+    print(f"Score: {score}\n")
+    print(f"{doc}\n")
+
+    question03 = "Why would you recommend using GitLab CI/CD?"
+    vector_question03 = embeddings.embed_query(question03)
+    results_q03 = vector_store.similarity_search_by_vector(vector_question03)
+    print(f"=> Q: {question03}")
+    print(results_q03[0])
+
+    @chain
+    def retriever(query: str) -> list[Document]:
+        return vector_store.similarity_search(query, k=1)
+
+    print(f"\n=> retriever.batch:\n{retriever.batch([question01, question02, question03])}\n")
+
+    retriever_from_vector_store = vector_store.as_retriever(
+        search_type="similarity",
+        search_kwargs={"k": 1}
+    )
+    print(f"\n=> retriever_from_vector_store.batch:\n{retriever_from_vector_store.batch([question01, question02, question03])}\n")
 
 def main():
     work_with_docs()
